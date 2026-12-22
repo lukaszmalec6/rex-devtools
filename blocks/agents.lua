@@ -64,6 +64,8 @@ function Agent:feed(r)
   if self.cwd == "" then self.cwd = S(r.cwd) end
   if r.type == "user" then
     if content ~= "" and not own then self.state = "working" end
+    -- A tool that ends the turn, such as SubagentHandback, is the last record: no response with end_turn follows it.
+    if r.toolEndsTurn == true then self.state = "done" end
     for _, b in ipairs(blocks) do
       if b.type == "text" and not own then self.state = S(b.text):find("^%[Request interrupted") and "done" or "working" end
       if b.type == "tool_result" and b.is_error == true then
