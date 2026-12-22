@@ -70,36 +70,63 @@ local function branch_of(path)
   return head:match("^ref: refs/heads/([^\n]+)") or head:match("^(%x%x%x%x%x%x%x)"), dir
 end
 
--- A project is a folder with a git repo or a compose file, or a folder from the config.
+-- A project is a folder with a git repo or a compose file, a workspace, or a folder from the config.
+-- A workspace is a folder that has a .devstack, or 2 or more different repos directly in it.
 local function list_projects(c)
   local found = {}
-  local function add(path, git) found[path] = { path = path, git = git or (found[path] and found[path].git) } end
+  local function add(path, git) found[path] = { path = path, own = true, git = git or (found[path] and found[path].git) } end
+  local function add_workspace(path) found[path] = found[path] or { path = path }; found[path].workspace = true end
   local roots = {}
   for _, r in ipairs(c.roots) do roots[#roots + 1] = shq(expand(r)) end
   if #roots > 0 then
     local out = sh("find " .. table.concat(roots, " ") .. " -mindepth 2 -maxdepth " .. math.floor(c.depth + 1)
-      .. " \\( -name node_modules -prune \\) -o \\( -name .git -print -prune \\) -o \\( -name 'compose.y*ml' -o -name 'docker-compose.y*ml' \\) -type f -print 2>/dev/null")
+      .. " \\( -name node_modules -prune \\) -o \\( -name .git -print -prune \\) -o \\( -name .devstack -type d -print -prune \\) -o \\( -name 'compose.y*ml' -o -name 'docker-compose.y*ml' \\) -type f -print 2>/dev/null")
     for line in out:gmatch("[^\n]+") do
       local dir, name = line:match("^(.*)/([^/]+)$")
       local below = dir
       for _, r in ipairs(c.roots) do local e = expand(r); if dir:sub(1, #e + 1) == e .. "/" then below = dir:sub(#e + 1) end end
-      if not below:find("/.", 1, true) then add(dir, name == ".git") end -- not in hidden folders such as .devstack
+      if not below:find("/.", 1, true) then -- not in hidden folders
+        if name ~= ".devstack" then add(dir, name == ".git") elseif exists(line .. "/compose.yaml") then add_workspace(dir) end
+      end
     end
   end
   for _, f in ipairs(c.folders) do add(expand(f), exists(expand(f) .. "/.git/HEAD")) end
 
+  local is_root, repos, different = {}, {}, {}
+  for _, r in ipairs(c.roots) do is_root[expand(r)] = true end
+  for path, p in pairs(found) do
+    if p.git then
+      local _, dir = branch_of(path)
+      if not dir:find("/modules/", 1, true) then repos[#repos + 1] = path end -- a submodule is a part of its repo
+      local up, repo = path:match("^(.*)/[^/]+$"), dir:gsub("/worktrees/[^/]+$", "") -- worktrees of one repo count once
+      different[up] = different[up] or { n = 0 }
+      if not different[up][repo] then different[up][repo] = true; different[up].n = different[up].n + 1 end
+    end
+  end
+  for up, d in pairs(different) do if d.n > 1 and not is_root[up] then add_workspace(up) end end
+  table.sort(repos)
+
   local list, count, stat = {}, {}, {}
   for path, p in pairs(found) do
-    local inside = false -- a compose file inside another project is a part of that project
+    local inside = false -- a compose file or a workspace inside another project is a part of that project
     if not p.git then
       local up = path:match("^(.*)/[^/]+$")
-      while up and up ~= "" do if found[up] then inside = true; break end; up = up:match("^(.*)/[^/]+$") end
+      while up and up ~= "" do if found[up] and found[up].own then inside = true; break end; up = up:match("^(.*)/[^/]+$") end
       for _, f in ipairs(c.folders) do if expand(f) == path then inside = false end end
     end
     if not inside then
       list[#list + 1] = p; count[base(path)] = (count[base(path)] or 0) + 1
       local dir; p.branch, dir = branch_of(path)
       p.files = p.branch and { dir .. "/logs/HEAD", dir .. "/index" } or { path }
+      if p.workspace and not p.git then -- its last activity is the last activity of its repos
+        p.repos = {}
+        for _, r in ipairs(repos) do
+          if r:sub(1, #path + 1) == path .. "/" then
+            local _, d = branch_of(r)
+            p.repos[#p.repos + 1] = r; p.files[#p.files + 1] = d .. "/logs/HEAD"; p.files[#p.files + 1] = d .. "/index"
+          end
+        end
+      end
       for _, f in ipairs(p.files) do stat[#stat + 1] = shq(f) end
     end
   end
@@ -153,12 +180,18 @@ local function go_to(ctx, session)
   if ctx.origin == "palette" or ctx.origin == "key" then rex.client.queue("session.select", { session_id = session }) end
 end
 
+-- What the list shows after the path: the branch, or the number of repos in a workspace.
+local function kind_of(p)
+  if p.repos then return "workspace, " .. #p.repos .. (#p.repos == 1 and " repo" or " repos") end
+  return p.branch
+end
+
 local function project_open(ctx, args)
   local c = config()
   local list = list_projects(c)
   if args.list then
     local out = {}
-    for i, p in ipairs(list) do out[i] = { label = p.label, path = p.path, branch = p.branch, open = p.session ~= nil, stack = find_stack(p.path) } end
+    for i, p in ipairs(list) do out[i] = { label = p.label, path = p.path, branch = p.branch, repos = p.repos and #p.repos, open = p.session ~= nil, stack = find_stack(p.path) } end
     return out
   end
   if #list == 0 then error("devtools: no projects in " .. table.concat(c.roots, ", ") .. ". Set roots in " .. CONFIG, 0) end
@@ -166,7 +199,7 @@ local function project_open(ctx, args)
   if not id then
     local items = {}
     for i, p in ipairs(list) do
-      local sub = { tilde(p.path) }; if p.branch then sub[2] = p.branch end; if p.time > 0 then sub[#sub + 1] = ago(p.time) end
+      local sub = { tilde(p.path) }; sub[2] = kind_of(p); if p.time > 0 then sub[#sub + 1] = ago(p.time) end
       items[i] = { id = p.path, title = p.label, subtitle = table.concat(sub, " · "), icon = p.branch and "branch" or "folder", detail = p.session and "open" or nil }
     end
     id = rex.ui.pick { title = "Open project", placeholder = "Filter projects", items = items }
@@ -277,8 +310,9 @@ local function leftovers(p, containers)
   local function start(key, cmd) job[key] = rex.exec.start(shell(cmd), { timeout = 10 }) end
   local names = {}
   for i, n in ipairs(REFILLED) do names[i] = "-name " .. shq(n) end
-  if p.branch then
-    start("folders", "cd " .. shq(p.path) .. " && find . -mindepth 1 -maxdepth 4 -name .git -prune -o -type d \\( " .. table.concat(names, " -o ") .. " \\) -prune -print 2>/dev/null"
+  local repos = p.repos or p.branch and { p.path } or {}
+  for i, repo in ipairs(repos) do
+    start("folders" .. i, "cd " .. shq(repo) .. " && find . -mindepth 1 -maxdepth 4 -name .git -prune -o -type d \\( " .. table.concat(names, " -o ") .. " \\) -prune -print 2>/dev/null"
       .. " | git -c core.quotePath=false check-ignore --stdin | while IFS= read -r d; do [ -z \"$(git ls-files -- \"$d\" | head -n 1)\" ] && du -sk \"$d\"; done; true")
   end
   if containers then
@@ -288,9 +322,10 @@ local function leftovers(p, containers)
   local got = {}
   for k, h in pairs(job) do local r = h:wait(12); got[k] = r and r.ok and r.stdout or nil end
 
-  for kb, d in S(got.folders):gmatch("(%d+)%s+%./([^\n]+)") do
+  for i, repo in ipairs(repos) do for kb, d in S(got["folders" .. i]):gmatch("(%d+)%s+%./([^\n]+)") do
+    d = (repo .. "/" .. d):sub(#p.path + 2)
     items[#items + 1] = { id = "folder:" .. d, title = d, subtitle = "Folder · git ignores it · an install or a build fills it again", icon = "folder", bytes = tonumber(kb) * 1024, cmd = "rm -rf " .. shq(p.path .. "/" .. d) }
-  end
+  end end
   local volume_size, in_volumes = {}, false
   for line in S(got.df):gmatch("[^\n]+") do
     if line:find("^VOLUME NAME") then in_volumes = true
@@ -334,7 +369,7 @@ local function project_close(ctx, args)
     local rows = {}
     for i, p in ipairs(open) do
       local what = {}; if p.session then what[1] = "session" end; if p.running then what[#what + 1] = "stack" end
-      rows[i] = { id = p.path, title = p.label, subtitle = tilde(p.path) .. (p.branch and " · " .. p.branch or ""), icon = p.branch and "branch" or "folder", detail = table.concat(what, " + ") }
+      rows[i] = { id = p.path, title = p.label, subtitle = tilde(p.path) .. (kind_of(p) and " · " .. kind_of(p) or ""), icon = p.branch and "branch" or "folder", detail = table.concat(what, " + ") }
     end
     id = rex.ui.pick { title = #rows > 0 and "Close project" or "No project is open", placeholder = "Filter projects", items = rows }
     if not id then return end

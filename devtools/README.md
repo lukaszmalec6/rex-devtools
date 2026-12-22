@@ -19,6 +19,8 @@ pick a project ──► a session with its name is open? ──yes──► go 
 ```
 
 - A project is a folder with a git repo or a compose file, below one of the `roots` (default `~/Code`).
+- A workspace is a project too. It is a folder that has a `.devstack/`, or 2 or more different repos directly in it. Its session starts in the workspace folder. Its repos stay in the list.
+- A root is never a workspace. To list it, add it to `folders`.
 - Open projects are first. The others follow by last activity.
 - The stack is the `.devstack/` in the project, or the one in a parent folder whose `compose.yaml` uses the project.
 - The stack starts in the background. Its log is `~/.cache/devtools/stack.log`.
@@ -37,7 +39,7 @@ pick an open project ──► one list ──► stop the stack ──► close
 - A project is open if it has a session, or if its stack runs. The project of the current session is first.
 - Only the first line is ticked at the start. ⌘-Return confirms.
 - The list has only items of this project:
-  - known install and build folders, such as `node_modules`, if git ignores them and tracks no file in them
+  - known install and build folders, such as `node_modules`, if git ignores them and tracks no file in them. For a workspace, these are the folders of all its repos
   - images of its compose file that no container of another stack uses
   - volumes of its compose file
 - If you tick a volume, a second question names the volumes before the action deletes them.
