@@ -1,4 +1,4 @@
-# rex-tools
+# rex-devtools
 
 Tools for local development in [Rex](https://www.superlogical.com/rex), a terminal multiplexer. They open and close your projects, and they show the containers of a project in a live dashboard.
 
@@ -26,8 +26,8 @@ Tools for local development in [Rex](https://www.superlogical.com/rex), a termin
 ## Install
 
 ```sh
-git clone https://github.com/lukaszmalec6/rex-tools.git
-cd rex-tools
+git clone https://github.com/lukaszmalec6/rex-devtools.git
+cd rex-devtools
 ./install.sh
 ```
 

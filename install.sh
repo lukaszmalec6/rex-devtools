@@ -1,7 +1,7 @@
 #!/bin/sh
 # Links the devstack skill and the palette actions into your home folder.
 #   ./install.sh             stop if a different file or folder is in the way
-#   ./install.sh --replace   move it to ~/rex-tools-backup-<time> first
+#   ./install.sh --replace   move it to ~/rex-devtools-backup-<time> first
 # You can run it again. The links point into this folder: run it again after you move the folder.
 set -eu
 
@@ -12,7 +12,7 @@ case "${1:-}" in
   --replace) replace=yes ;;
   *) echo "Usage: ./install.sh [--replace]" >&2; exit 2 ;;
 esac
-backup="$HOME/rex-tools-backup-$(date +%Y%m%d-%H%M%S)"
+backup="$HOME/rex-devtools-backup-$(date +%Y%m%d-%H%M%S)"
 rex_config="$HOME/.config/rex"
 
 links() {
