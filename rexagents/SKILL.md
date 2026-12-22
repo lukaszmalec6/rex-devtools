@@ -1,53 +1,40 @@
 ---
 name: rexagents
-description: Open a live dashboard of this session's native subagents (Agent tool) in a pane beside the chat. Shows what each subagent does, with turns, tokens, cost, and time. Use when the user wants to watch, monitor, or see subagents, or wants to replay a finished session.
+description: Open a live dashboard of this session's native subagents (Agent tool) in a pane beside the chat. Shows what each subagent does, with turns, tokens, cost, and time. Use when the user wants to watch, monitor, or see subagents, or wants to look at a finished session.
 ---
 
 # rexagents
 
-A read-only terminal dashboard for native Claude Code subagents. It follows the transcript files, so it costs no tokens and cannot change a session.
+A read-only dashboard for native Claude Code subagents. It is a Rex block, `rex-devtools.subagents.dashboard`. It follows the transcript files, so it costs no tokens and cannot change a session.
 
 ## Open it
 
 In a Rex pane (`REX_BLOCK` is set), run this command:
 
 ```sh
-rex do ~/.claude/skills/rexagents/lua/dash.lua open=1
+rex block new -b "$REX_BLOCK" --ratio 60 --label rexagents --focus=false rex-devtools.subagents.dashboard "{\"session\":\"$CLAUDE_CODE_SESSION_ID\"}"
 ```
 
-It opens a pane on the right and follows the current session. If a dashboard is already open in this tab, it does nothing. New subagents appear on their own. Open it before you start the subagents, so that the user sees them from the beginning.
+It opens a pane on the right, follows the current session, and prints the ID of the new block. New subagents appear on their own. Open it before you start the subagents, so that the user sees them from the beginning. First check with `rex block ls` that no `rexagents` pane is open in this tab.
 
-Without Rex, do not start the dashboard in your own shell, because it needs a terminal. Give the user this command for a second terminal:
+Options, as JSON:
 
-```sh
-lua ~/.claude/skills/rexagents/lua/dash.lua
-```
+- `session`: the ID of a Claude session, or the start of it. Without it, the block shows the newest session that has subagents.
+- `close_after`: the pane closes this many seconds after the last subagent ended. Default: 60. `0` keeps it open.
 
-If `lua` is missing, ask the user to install it (`brew install lua` or `apt install lua5.4`).
+The pane does not close while a card is zoomed, or if no subagent worked while it was open. If it closed, open it again before you start more subagents.
 
-## Options
+To read the state yourself, run `rex capture -b BLOCK --trim`. The capture is empty until a Rex app shows the pane once.
 
-| Option | Meaning |
-| --- | --- |
-| `session=ID` | Follow this session. The start of the ID is enough. Default with `open=1`: the current session. Default without it: the newest session that has subagents. |
-| `replay=N` | Play the session again at N times the speed. Use it with `session=`. |
-| `open=1` | Open the dashboard in a Rex pane. `ratio=60` sets its width in percent. |
-| `once=1 cols=120 rows=40` | Print one frame and stop. Use this to read the state yourself. |
-
-Keys: `1`-`9` zoom one agent, `n` and `p` next and previous, `0` or Esc grid, `q` quit. In a replay: space pause, `+` and `-` speed.
+Keys: `1`-`9` zoom one agent, `n` and `p` next and previous, `0` or Esc grid, `q` close. When zoomed: `j` and `k` scroll, `g` oldest, `G` newest.
 
 ## Read the screen
 
 - `✔` finished, a turning mark working, `?` no new message for 10 minutes, `✗` failed.
-- `$` is the cost at API prices. With a subscription it is not a bill. `$?` means that the price of the model is not in the table at the top of `lua/core.lua`.
+- `$` is the cost at API prices. With a subscription it is not a bill. `$?` means that the price of the model is not in the table at the top of `blocks/agents.lua`.
 - A message appears when it is complete, not word by word.
+- A long session needs some seconds to load.
 
-## Install on another machine
+## Install
 
-This folder needs no other files. Its only dependency is Rex or Lua 5.1 or later.
-
-```sh
-git clone https://github.com/lukaszmalec6/rex-devtools.git ~/rex-devtools
-mkdir -p ~/.claude/skills
-ln -s ~/rex-devtools/rexagents ~/.claude/skills/rexagents
-```
+Run `install.sh` of the [rex-devtools](https://github.com/lukaszmalec6/rex-devtools) repo. It needs Rex server 1.1.0-preview.2 or later.

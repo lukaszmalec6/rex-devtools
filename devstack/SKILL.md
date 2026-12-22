@@ -23,15 +23,13 @@ Repeatable local dev stack. Podman only. Files are `compose.yaml`, `Containerfil
 SK=~/.agents/skills/devstack/scripts
 rex --timeout 10m do $SK/devstack.lua op=up   dir="$PWD"   # machine start if needed, compose up -d, tab `.devstack <name>` with a live dashboard
 rex --timeout 10m do $SK/devstack.lua op=down dir="$PWD"   # compose down (volumes kept), then close tab
-rex --timeout 10m do $SK/devstack.lua op=rebuild dir="$PWD" [services=api,migrate]
-                                                           # build images, recreate api+migrate (migrations run again), new tab
+rex --timeout 10m do $SK/devstack.lua op=restart dir="$PWD" # new containers for all services (migrations run again, volumes kept)
 rex do $SK/devstack.lua op=dash dir="$PWD"                 # open the dashboard tab again, change no container
 rex do $SK/devstack.lua op=ls dir="$PWD"                   # state per service
 ```
 
 - `dir` = any folder inside the workspace. The script searches upward for `.devstack/compose.yaml`.
 - `--timeout 10m`: Rex waits 10 s per request by default. `up` and `down` can pull or build images.
-- `up`, `rebuild`, and `dash` take `view=panes`: one plain log pane per service instead of the dashboard. Use it for native scrollback and search.
 - Cards follow the service order in `compose.yaml`. The tab is `.devstack <name>`, with `name:` from `compose.yaml`. `up` replaces only the tab of the same workspace. The tab opens as the first tab of the session.
 - Check Rex first: `REX_BLOCK` is set. If not, use the plain way below.
 - Plain way (mixed logs): `cd <workspace>/.devstack && podman compose up`.
@@ -40,25 +38,22 @@ rex do $SK/devstack.lua op=ls dir="$PWD"                   # state per service
 
 ## Read the dashboard
 
-`scripts/dash.lua` has the look and the keys of the `rexagents` skill. It never changes a container.
+The dashboard is a Rex block, `rex-devtools.stack.dashboard`, from `blocks/stack.lua`. It has the look and the keys of the `rexagents` skill. It never changes a container. It reads new log lines every second. A zoomed card has a list of all services on its left if the pane is wide enough.
 
 - One card per service: name, image, published port, live log, state.
-- `●` running, a turning mark starting, `✔` finished (one-shot), `?` unhealthy, `✗` failed or blocked by a port, `·` no container.
-- Second line: all published ports. A port of a running service is a link, except known ports that do not speak HTTP (databases, queues).
-- A yellow `all networks` means that other machines can reach the port. Add `127.0.0.1:` in `compose.yaml` to prevent it.
-- A red `used by <program> <pid>` names the program that holds the port of a service that is down. `op=up` gives the same name in its error.
+- `●` running, a turning mark starting, `✔` finished (one-shot), `?` unhealthy, `✗` failed, `·` no container.
 - Log lines with an error are red. Log lines with a warning are yellow.
-- Top line: `LIVE`, `STARTING`, `PROBLEM` (a service failed, is unhealthy, or cannot get its port), `STOPPED`, or `PODMAN OFF`.
+- Top line: `LIVE`, `STARTING`, `PROBLEM` (a service failed or is unhealthy), `STOPPED`, or `PODMAN OFF`.
 - Web addresses in the log are links. If a plain click does nothing, use ⌘-click.
-- Keys: `1`-`9` zoom, `n` and `p` next and previous, `0` or Esc grid, `q` quit. When zoomed: `j` and `k` scroll, `g` oldest, `G` newest, `l` full log, `c` ask Claude.
-- `l` opens the full log of the zoomed service in a Rex pane beside the dashboard, with search and scrollback. It continues after a restart. Ctrl-C closes it.
+- Keys: `1`-`9` zoom, `n` and `p` next and previous, `0` or Esc grid, `q` quit. When zoomed: `j` and `k` scroll, `g` oldest, `G` newest, `l` full log.
+- `l` opens the full log of the zoomed service in a Rex pane beside the dashboard, with search and scrollback. It follows one container. After a restart of the stack, open it again.
 - `c` pastes the latest error of the zoomed service into a Claude pane of the same Rex session, and moves the focus there. It does not press Enter. Without an error it pastes the last 30 lines. It prefers a Claude pane that works inside the workspace. It types nothing while Claude waits for an answer.
 - `q` closes the tab. The containers continue to run.
 
-To read the state yourself, print one frame:
+To read the state yourself, capture the pane. `op=ls` and `op=up` give its ID as `dashboard`. The capture is empty until a Rex app shows the tab once.
 
 ```sh
-rex do $SK/dash.lua project=<name> services=postgres,migrate,api,ui once=1 cols=130 rows=40
+rex capture -b <dashboard> --trim
 ```
 
 ## Command palette (Rex)
@@ -69,13 +64,13 @@ Actions in `rex/actions.lua`, category "Devstack":
 |---|---|---|
 | `devstack_up` | Devstack: Start | `op=up`, detached, log `~/.cache/devstack/up.log` |
 | `devstack_down` | Devstack: Stop | `op=down`, log `~/.cache/devstack/down.log` |
-| `devstack_rebuild` | Devstack: Rebuild | `op=rebuild`, optional `services=`, log `~/.cache/devstack/rebuild.log` |
+| `devstack_restart` | Devstack: Restart | `op=restart`, log `~/.cache/devstack/restart.log` |
 | `devstack_dash` | Devstack: Open Dashboard | `op=dash`, log `~/.cache/devstack/dash.log` |
 | `devstack_status` | Devstack: Status | `op=ls`, read-only list |
 
-Each takes optional `dir` (`devstack_rebuild` also `services`). Rebuild default = services with `build:` + services sharing their image. postgres and ui stay up. With `services=`, only those services are recreated. An image that another service builds (e.g. `api` uses the image of `migrate`) is built too, but the other service does not run again. One-shot services (`restart: "no"`) are awaited; exit ≠ 0 → error. Without `dir`: workspaces = folders under `ROOTS` (top of `actions.lua`, default `~/Code`) with `.devstack/compose.yaml`. Several → pick list.
+Each takes optional `dir`. Restart makes new containers for all services and does not build images. After a change to a `Containerfile`, run `podman compose build` in `.devstack/` first. Without `dir`: workspaces = folders under `ROOTS` (top of `actions.lua`, default `~/Code`) with `.devstack/compose.yaml`. Several → pick list.
 
-Setup on a new machine: run `install.sh` of the rex-devtools repo. It links this folder to `~/.agents/skills/devstack` and `~/.claude/skills/devstack`, and the actions to `~/.config/rex/devstack.lua`.
+Setup on a new machine: run `install.sh` of the rex-devtools repo. It links this folder to `~/.agents/skills/devstack` and `~/.claude/skills/devstack`, the actions to `~/.config/rex/devstack.lua`, and the dashboard blocks to `~/.config/rex/rexblocks`. It needs Rex server 1.1.0-preview.2 or later.
 
 CLI test: `rex do devstack_up dir=<workspace>`.
 
@@ -126,7 +121,7 @@ Templates:
 | postgres initdb "directory exists but is not empty" | The volume came from another PG major. PG18 mounts at `/var/lib/postgresql`, not `/data`. Match the image major to the volume. Never wipe it. |
 | Repo image needs a build secret (e.g. `private_repo_token`) | Write a `Containerfile.dev` without that stage. Turn the feature flag off. See `templates/Containerfile.dev.md`. |
 | UI proxy gets connection refused | In a container, `localhost` is the container. Target the service name: `api:8000`. |
-| Port already in use | The dashboard and the error of `op=up` name the program. Ask the user before you stop it. |
+| Port already in use | `op=up` fails and prints the podman error with the port. Find the program: `lsof -nP -iTCP:<port> -sTCP:LISTEN`. Ask the user before you stop it. |
 | `podman` cannot connect to machine | Machine name is not `default`. Run `podman machine list`. Start the right one. |
 
 ## Rules

@@ -5,7 +5,7 @@ Two Rex command palette actions for any project. They are in the category "Dev".
 | Action | Title | Does |
 |---|---|---|
 | `project_open` | Project: Open… | Lists your projects. Goes to the session of the project, or creates it. |
-| `project_close` | Project: Close… | Stops the stack of an open project, closes its session, and removes what you tick. |
+| `project_close` | Project: Close… | Stops the stack of an open project and closes its session. |
 
 ## Project: Open…
 
@@ -29,23 +29,15 @@ pick a project ──► a session with its name is open? ──yes──► go 
 ## Project: Close…
 
 ```
-pick an open project ──► one list ──► stop the stack ──► close the session ──► remove the ticked items
-                         [x] Stop the stack and close the session
-                         [ ] node_modules          Folder
-                         [ ] an image of the stack
-                         [ ] a volume of the stack VOLUME
+pick an open project ──► confirm ──► stop the stack ──► close the session
 ```
 
 - A project is open if it has a session, or if its stack runs. The project of the current session is first.
-- Only the first line is ticked at the start. ⌘-Return confirms.
-- The list has only items of this project:
-  - known install and build folders, such as `node_modules`, if git ignores them and tracks no file in them. For a workspace, these are the folders of all its repos
-  - images of its compose file that no container of another stack uses
-  - volumes of its compose file
-- If you tick a volume, a second question names the volumes before the action deletes them.
+- The stack stops with `podman compose down`. Its volumes and images stay.
 - The stack stays if another project with an open session uses it.
-- The close ends all programs in the session. The first line says so if Claude is working.
-- If the stack does not stop, the session stays and nothing is removed.
+- The close ends all programs in the session, also a Claude that is working.
+- If the stack does not stop, the session stays.
+- The action deletes no files. To free disk space, delete folders such as `node_modules` yourself.
 - The log is `~/.cache/devtools/close.log`.
 
 ## Settings
@@ -58,9 +50,7 @@ Copy `config.example.lua` to `~/.config/devtools/config.lua`. The actions read i
 rex do project_open list=true            # the projects
 rex do project_open name=<label>         # create the session (only the app can show it)
 rex do project_close list=true           # the open projects
-rex do project_close name=<label> list=true          # what a close does, and the items with their ids
-rex do project_close name=<label>                    # close, remove nothing
-rex do project_close name=<label> remove=<id>,<id>   # close and remove. Volumes also need volumes=true
+rex do project_close name=<label>        # close it, without a question
 ```
 
 ## Install

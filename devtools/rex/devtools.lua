@@ -1,6 +1,6 @@
 -- Rex command-palette actions for any project (category "Dev"):
 --   project_open  "Project: Open…"   pick a project, go to its session, or create the session
---   project_close "Project: Close…"  stop the stack of an open project, close its session, and remove what you tick
+--   project_close "Project: Close…"  stop the stack of an open project and close its session
 --
 -- Loaded by ~/.config/rex/init.lua:  require("devtools")
 -- Your folders and layouts are in ~/.config/devtools/config.lua (see config.example.lua). It is read on every run.
@@ -27,10 +27,8 @@ local DEFAULTS = {
 
 ---------------------------------------------------------------- helpers
 local function T(x) return type(x) == "table" and x or {} end
-local function N(x) return type(x) == "number" and x or 0 end
 local function S(x) return type(x) == "string" and x or "" end
 local function shq(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
-local function trim(s) return (S(s):gsub("^%s+", ""):gsub("%s+$", "")) end
 local function expand(p) return (p:gsub("^~", HOME):gsub("/+$", "")) end
 local function tilde(p) return p:sub(1, #HOME) == HOME and "~" .. p:sub(#HOME + 1) or p end
 local function base(p) return p:match("([^/]+)$") or p end
@@ -229,18 +227,10 @@ local function project_open(ctx, args)
 end
 
 ---------------------------------------------------------------- close a project
--- Folders that a tool fills again. The list shows one only if git ignores it and tracks no file in it.
-local REFILLED = { "node_modules", ".venv", "venv", ".angular", ".nx", ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache", ".gradle",
-  ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", "dist", "build", "target" }
-local UNIT = { B = 1, KB = 1e3, MB = 1e6, GB = 1e9, TB = 1e12 }
-local function bytes(s) local n, u = S(s):match("^([%d.]+)%s*(%a+)$"); return n and tonumber(n) * (UNIT[u:upper()] or 1) or 0 end
-local function size(n) if n >= 1e9 then return ("%.1f GB"):format(n / 1e9) elseif n >= 1e6 then return ("%d MB"):format(math.floor(n / 1e6 + 0.5)) end return ("%d KB"):format(math.ceil(n / 1e3)) end
-local function label_of(x, key) return S(T(x.Labels)["com.docker.compose.project" .. key]) end
-
 -- The compose folders of a project: its devstack, and a compose file in the project folder.
 local function compose_dirs(p)
   local dirs, ws = {}, find_stack(p.path)
-  if ws then dirs[1] = { dir = ws .. "/.devstack", ws = ws } end
+  if ws then dirs[1] = { dir = ws .. "/.devstack" } end
   for _, f in ipairs { "compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml" } do
     if exists(p.path .. "/" .. f) then dirs[#dirs + 1] = { dir = p.path }; break end
   end
@@ -250,13 +240,13 @@ end
 -- Open projects: they have a session, or containers of their stack run.
 local function list_open(c, here)
   local r = rex.exec(shell("podman ps -a --format json"))
-  local containers = r and r.ok and T(rex.json.decode(r.stdout)) or nil -- nil: podman is not running
+  local containers = r and r.ok and T(rex.json.decode(r.stdout)) or {} -- empty: podman is not running
   local open = {}
   for _, p in ipairs(list_projects(c)) do
     p.dirs = compose_dirs(p)
     for _, d in ipairs(p.dirs) do
-      for _, x in ipairs(containers or {}) do
-        if label_of(x, ".working_dir") == d.dir then d.used = true; if x.State == "running" then d.running, p.running = true, true end end
+      for _, x in ipairs(containers) do
+        if S(T(x.Labels)["com.docker.compose.project.working_dir"]) == d.dir then d.used = true; if x.State == "running" then d.running, p.running = true, true end end
       end
     end
     if p.session or p.running then open[#open + 1] = p end
@@ -266,111 +256,18 @@ local function list_open(c, here)
   for _, p in ipairs(open) do for _, d in ipairs(p.dirs) do for _, o in ipairs(open) do
     if o ~= p and o.session then for _, e in ipairs(o.dirs) do if e.dir == d.dir then d.kept_for = o.label end end end
   end end end
-  return open, containers
-end
-
--- What each session shows: a pane of every tab, and the program that is busy now.
--- An action can read only its own session, so a short script runs in each session.
-local LOOK = [[
-local out = { tabs = {} }
-for _, w in ipairs((rex.session.view {} or {}).windows or {}) do
-  local first = ((w.layers or {})[1] or {}).blocks
-  out.tabs[#out.tabs + 1] = { label = w.label, block = w.focused_block_id or first and first[1] and first[1].block_id }
-end
-for _, b in ipairs((rex.session.list_blocks {} or {}).blocks or {}) do
-  local st = rex.block.call("com.superlogical.terminal", "program_status", { block_id = b.block_id })
-  for _, r in ipairs(st and st.records or {}) do if r.state == "working" then out.busy = r.owner and r.owner.name or "a program" end end
-end
-return out]]
-local function look()
-  local job, seen = {}, {}
-  for _, s in ipairs(T(T(rex.call("session.list", {})).sessions)) do
-    job[s.session_id] = rex.exec.start(shell(REX_PATH .. "rex do -e " .. shq(LOOK) .. " -s " .. shq(s.session_id) .. " --json"), { timeout = 8 })
-  end
-  for id, h in pairs(job) do local r = h:wait(9); seen[id] = r and r.ok and T(rex.json.decode(r.stdout)) or {} end
-  return seen
-end
--- One pane of each session that shows the dashboard tab of this workspace, and any other pane.
-local function dashboard_panes(ws, sessions)
-  local text = "\n" .. S(slurp(ws .. "/.devstack/compose.yaml"))
-  local name = text:match("\nname:%s*[\"']?([^%s\"'#]+)") or base(ws)
-  local tabs, any = {}, nil
-  for _, s in pairs(sessions) do
-    for _, w in ipairs(T(s.tabs)) do
-      any = any or w.block
-      if w.label == ".devstack " .. name and w.block then tabs[#tabs + 1] = w.block; break end
-    end
-  end
-  return tabs, any
-end
-
--- Everything that belongs only to this project. Slow commands run at the same time.
-local function leftovers(p, containers)
-  local items, job = {}, {}
-  local function start(key, cmd) job[key] = rex.exec.start(shell(cmd), { timeout = 10 }) end
-  local names = {}
-  for i, n in ipairs(REFILLED) do names[i] = "-name " .. shq(n) end
-  local repos = p.repos or p.branch and { p.path } or {}
-  for i, repo in ipairs(repos) do
-    start("folders" .. i, "cd " .. shq(repo) .. " && find . -mindepth 1 -maxdepth 4 -name .git -prune -o -type d \\( " .. table.concat(names, " -o ") .. " \\) -prune -print 2>/dev/null"
-      .. " | git -c core.quotePath=false check-ignore --stdin | while IFS= read -r d; do [ -z \"$(git ls-files -- \"$d\" | head -n 1)\" ] && du -sk \"$d\"; done; true")
-  end
-  if containers then
-    start("df", "podman system df -v")
-    for i, d in ipairs(p.dirs) do if not d.kept_for then start("config" .. i, "cd " .. shq(d.dir) .. " && podman compose config --format json 2>/dev/null") end end
-  end
-  local got = {}
-  for k, h in pairs(job) do local r = h:wait(12); got[k] = r and r.ok and r.stdout or nil end
-
-  for i, repo in ipairs(repos) do for kb, d in S(got["folders" .. i]):gmatch("(%d+)%s+%./([^\n]+)") do
-    d = (repo .. "/" .. d):sub(#p.path + 2)
-    items[#items + 1] = { id = "folder:" .. d, title = d, subtitle = "Folder · git ignores it · an install or a build fills it again", icon = "folder", bytes = tonumber(kb) * 1024, cmd = "rm -rf " .. shq(p.path .. "/" .. d) }
-  end end
-  local volume_size, in_volumes = {}, false
-  for line in S(got.df):gmatch("[^\n]+") do
-    if line:find("^VOLUME NAME") then in_volumes = true
-    elseif in_volumes then local name, s = line:match("^(%S+)%s+%d+%s+(%S+)%s*$"); if name then volume_size[name] = bytes(s) end end
-  end
-  local seen = {}
-  for i in ipairs(p.dirs) do
-    local conf = got["config" .. i] and T(rex.json.decode(got["config" .. i])) or {}
-    local project, wanted = S(conf.name), {}
-    for service, s in pairs(T(conf.services)) do
-      local image = S(s.image) ~= "" and s.image or project .. "-" .. service
-      wanted[#wanted + 1] = "podman image inspect --format '{{.Id}} {{.Size}} " .. (s.build and "built" or "pulled") .. " {{index .RepoTags 0}}' " .. shq(image) .. " 2>/dev/null"
-    end
-    local out = #wanted > 0 and sh(table.concat(wanted, "; ") .. "; true") or ""
-    for id, n, kind, name in out:gmatch("(%x+) (%d+) (%a+) (%S+)") do
-      local shared = seen[id]; seen[id] = true
-      for _, x in ipairs(containers or {}) do if S(x.ImageID) == id and label_of(x, "") ~= project then shared = true end end
-      if not shared then
-        items[#items + 1] = { id = "image:" .. name, title = name:gsub("^docker%.io/library/", ""), icon = "package", bytes = tonumber(n),
-          subtitle = "Image · " .. (kind == "built" and "the next start builds it again" or "the next start downloads it again"), cmd = "podman rmi " .. shq(name) }
-      end
-    end
-    for _, v in pairs(T(conf.volumes)) do
-      local name = S(v.name)
-      if volume_size[name] and not v.external and not seen[name] then
-        seen[name] = true
-        items[#items + 1] = { id = "volume:" .. name, title = name, subtitle = "VOLUME · its data is lost for good", icon = "database", bytes = volume_size[name], volume = true, cmd = "podman volume rm " .. shq(name) }
-      end
-    end
-  end
-  local function rank(x) return x.volume and 1 or 0 end -- volumes are last
-  table.sort(items, function(a, b) if rank(a) ~= rank(b) then return rank(a) < rank(b) end; if a.bytes ~= b.bytes then return a.bytes > b.bytes end; return a.id < b.id end)
-  return items
+  return open
 end
 
 local function project_close(ctx, args)
-  local open, containers = list_open(config(), ctx.session_id)
-  if args.list and not args.name then -- only print the open projects, like project_open
+  local open = list_open(config(), ctx.session_id)
+  if args.list then -- only print the open projects, like project_open
     local out = {}
     for i, p in ipairs(open) do out[i] = { label = p.label, path = p.path, session = p.session ~= nil, stack = p.running or false } end
     return out
   end
-  local by_person = not args.name
   local id = args.name
-  if by_person then
+  if not id then
     local rows = {}
     for i, p in ipairs(open) do
       local what = {}; if p.session then what[1] = "session" end; if p.running then what[#what + 1] = "stack" end
@@ -383,92 +280,34 @@ local function project_close(ctx, args)
   for _, x in ipairs(open) do if x.path == id or x.label == id then p = x; break end end
   if not p then error("devtools: no open project named " .. id, 0) end
 
-  -- What the close itself does
-  local sessions = look()
-  local down, kept, stops = {}, nil, false
+  -- If the stack does not stop, the session stays.
+  local cmd, kept = {}, nil
   for _, d in ipairs(p.dirs) do
-    local tabs, any = {}, nil
-    if d.ws then tabs, any = dashboard_panes(d.ws, sessions) end
-    if d.kept_for then kept = d.kept_for
-    elseif d.ws and (d.used or tabs[1]) and containers and exists(DEVSTACK) then
-      stops = true
-      if not tabs[1] then tabs[1] = any end
-      for _, b in ipairs(tabs) do down[#down + 1] = "REX_BLOCK=" .. shq(b) .. " rex --timeout 10m do " .. shq(DEVSTACK) .. " op=down dir=" .. shq(d.ws) end
-    elseif d.used then stops = true; down[#down + 1] = "(cd " .. shq(d.dir) .. " && podman compose down)" end
+    if d.kept_for then kept = d.kept_for elseif d.used then cmd[#cmd + 1] = "(cd " .. shq(d.dir) .. " && podman compose down)" end
   end
-  local title = stops and (p.session and "Stop the stack and close the session" or "Stop the stack") or p.session and "Close the session" or "Nothing to stop"
-  local notes = {}
-  if p.session then local b = T(sessions[p.session]).busy; notes[1] = "Ends the programs in it" .. (b and ". " .. b .. " is working now" or "") end
-  if kept then notes[#notes + 1] = "the stack stays, " .. kept .. " uses it" end
-  local items = leftovers(p, containers)
-  if #items > 0 then notes[#notes + 1] = "needed for the lines below" end
-  if args.list then
-    local out = {}
-    for i, x in ipairs(items) do out[i] = { id = x.id, size = size(x.bytes), volume = x.volume or false } end
-    return { project = p.label, close = title, notes = table.concat(notes, " · "), items = out }
+  local stops = #cmd > 0
+  if p.session then cmd[#cmd + 1] = "rex kill " .. shq(p.session) end
+  if not args.name then
+    local title = stops and (p.session and "Stop the stack and close the session" or "Stop the stack") or p.session and "Close the session" or "Nothing to stop"
+    local notes = {}
+    if p.session then notes[1] = "Ends the programs in it" end
+    if kept then notes[#notes + 1] = "the stack stays, " .. kept .. " uses it" end
+    if not rex.ui.pick { title = "Close " .. p.label .. "?", items = { { id = "close", title = title, subtitle = table.concat(notes, " · "), icon = "terminal" } } } then return end
   end
+  if #cmd == 0 then return { project = p.label, closed = false, stack_kept_for = kept } end
 
-  local chosen = {}
-  if by_person then
-    local rows = { { id = "close", title = title, subtitle = table.concat(notes, " · "), icon = "terminal", selected = true } }
-    for _, x in ipairs(items) do rows[#rows + 1] = { id = x.id, title = x.title, subtitle = x.subtitle, icon = x.icon, detail = size(x.bytes) } end
-    chosen = rex.ui.pick { title = "Close " .. p.label .. ": tick what to remove too", placeholder = "Filter", multiple = true, confirm = "Close", items = rows }
-    if not chosen or #chosen == 0 then return end
-    local close = false
-    for i = #chosen, 1, -1 do if chosen[i] == "close" then close = true; table.remove(chosen, i) end end
-    if not close then error("devtools: nothing changed. Keep the first line ticked to close " .. p.label, 0) end
-  else for x in S(args.remove):gmatch("[^,]+") do chosen[#chosen + 1] = trim(x) end end
-  local by_id, picked, volumes = {}, {}, {}
-  for _, x in ipairs(items) do by_id[x.id] = x end
-  for _, x in ipairs(chosen) do
-    local it = by_id[x] or error("devtools: not in the list: " .. x, 0)
-    if it.volume then volumes[#volumes + 1] = it else picked[#picked + 1] = it end
-  end
-  if #volumes > 0 then
-    local answer = args.volumes and "yes" or nil
-    if by_person then
-      local names = {}; for i, v in ipairs(volumes) do names[i] = v.title end
-      answer = rex.ui.pick { title = "Delete the data in " .. #volumes .. " volume(s)?", items = {
-        { id = "no", title = "Keep the volumes", subtitle = "Close the project and remove only the other items", icon = "database" },
-        { id = "yes", title = "Delete the volumes", subtitle = table.concat(names, ", "), icon = "database" } } }
-      if not answer then return end
-    elseif not answer then error("devtools: volumes need volumes=true. Nothing changed", 0) end
-    if answer == "yes" then for _, v in ipairs(volumes) do picked[#picked + 1] = v end end
-  end
-
-  -- Detached: the work continues when the session of this action closes. No podman command uses force.
+  -- Detached: the work continues when the session of this action closes.
   rex.exec { "mkdir", "-p", LOGDIR }
-  local log = shq(LOGDIR .. "/close.log")
-  local cmd = { REX_PATH .. ": > " .. log }
-  -- If the stack does not stop, the session stays and nothing is removed.
-  for _, d in ipairs(down) do cmd[#cmd + 1] = "if ! " .. d .. " >> " .. log .. " 2>&1; then echo stopfailed 0; exit 0; fi" end
-  if p.session then cmd[#cmd + 1] = "if ! rex kill " .. shq(p.session) .. " >> " .. log .. " 2>&1; then echo stopfailed 0; exit 0; fi" end
-  for i, x in ipairs(picked) do cmd[#cmd + 1] = "if " .. x.cmd .. " >> " .. log .. " 2>&1; then echo ok " .. i .. "; else echo failed " .. i .. "; fi" end
-  cmd[#cmd + 1] = "echo closed 0"
-  local h, err = rex.exec.start(shell(table.concat(cmd, "\n")), { detach = true })
+  local log = LOGDIR .. "/close.log"
+  local h, err = rex.exec.start(shell(REX_PATH .. "{ " .. table.concat(cmd, " && ") .. "; } > " .. shq(log) .. " 2>&1"), { detach = true })
   if not h then error("devtools: cannot start: " .. tostring(err), 0) end
   local r = h:wait(18)
-  local shown = "Details: " .. tilde(LOGDIR) .. "/close.log"
-  if not r then
-    if by_person then rex.ui.pick { title = "Still closing " .. p.label .. ". " .. shown, items = {}, confirm = "Close" } end
-    return { project = p.label, running = true, log = LOGDIR .. "/close.log" }
-  end
-  if not S(r.stdout):find("closed 0") then error("devtools: " .. p.label .. " did not close, and nothing was removed. " .. shown, 0) end
-  local rows, freed, failed, out = {}, 0, 0, {}
-  for word, i in r.stdout:gmatch("(%a+) (%d+)") do
-    local x = picked[tonumber(i)]
-    if x then
-      if word == "ok" then freed = freed + x.bytes else failed = failed + 1 end
-      rows[#rows + 1] = { id = x.id, title = (word == "ok" and "✔ " or "✗ ") .. x.title, subtitle = word ~= "ok" and "Not removed. " .. shown or nil, detail = size(x.bytes) }
-      out[#out + 1] = { id = x.id, removed = word == "ok" }
-    end
-  end
-  if by_person and #rows > 0 then rex.ui.pick { title = "Closed " .. p.label .. ", removed about " .. size(freed) .. (failed > 0 and ", " .. failed .. " failed" or ""), items = rows, confirm = "Close" } end
-  return { project = p.label, closed = true, removed = out, freed = size(freed) }
+  if r and not r.ok then error("devtools: " .. p.label .. " did not close. Details: " .. tilde(log), 0) end
+  return { project = p.label, closed = r ~= nil, running = r == nil, stack_kept_for = kept, log = log }
 end
 
 ---------------------------------------------------------------- actions
 rex.action { name = "project_open", title = "Project: Open…", category = "Dev", keywords = "repo workspace session switch launcher claude",
   args = { name = "string?", list = "boolean?" }, run = project_open }
-rex.action { name = "project_close", title = "Project: Close…", category = "Dev", keywords = "repo workspace session stop stack down clean up remove images volumes node_modules",
-  args = { name = "string?", remove = "string?", volumes = "boolean?", list = "boolean?" }, run = project_close }
+rex.action { name = "project_close", title = "Project: Close…", category = "Dev", keywords = "repo workspace session stop stack down",
+  args = { name = "string?", list = "boolean?" }, run = project_close }

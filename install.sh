@@ -1,5 +1,5 @@
 #!/bin/sh
-# Links the devstack and rexagents skills and the palette actions into your home folder.
+# Links the devstack and rexagents skills, the palette actions, and the dashboard blocks into your home folder.
 #   ./install.sh             stop if a different file or folder is in the way
 #   ./install.sh --replace   move it to ~/rex-devtools-backup-<time> first
 # You can run it again. The links point into this folder: run it again after you move the folder.
@@ -21,6 +21,7 @@ links() {
   echo "$repo/rexagents|$HOME/.claude/skills/rexagents"
   echo "$repo/devstack/rex/actions.lua|$rex_config/devstack.lua"
   echo "$repo/devtools/rex/devtools.lua|$rex_config/devtools.lua"
+  echo "$repo/blocks|$rex_config/rexblocks"
 }
 
 # Check everything first, so that a stop changes nothing. An old link is safe to replace.
@@ -49,16 +50,23 @@ done
 
 init="$rex_config/init.lua"
 touch "$init"
-for name in devstack devtools; do
-  if ! grep -Eq "^[[:space:]]*require *\(?[\"']$name[\"']" "$init"; then
+add_line() { # PATTERN LINE
+  if ! grep -Eq "$1" "$init"; then
     # Start on a new line if the file does not end with one.
     [ -z "$(tail -c 1 "$init")" ] || echo >> "$init"
-    echo "require(\"$name\")" >> "$init"
-    echo "added   require(\"$name\") to $init"
+    echo "$2" >> "$init"
+    echo "added   $2 to $init"
   fi
+}
+for name in devstack devtools; do
+  add_line "^[[:space:]]*require *\(?[\"']$name[\"']" "require(\"$name\")"
+done
+for name in stack subagents; do
+  add_line "^[[:space:]]*rex\.plugin.*rexblocks\.$name[\"']" "rex.plugin { name = \"rex-devtools-$name\", module = \"rexblocks.$name\" }"
 done
 
 if command -v rex >/dev/null 2>&1; then
+  touch "$repo"/blocks/*.lua # Rex restarts a dashboard only if its file is newer
   rex config check >/dev/null
   rex config reload >/dev/null
   echo "Rex loaded the actions. Open the command palette and type: project"

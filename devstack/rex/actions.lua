@@ -1,7 +1,7 @@
 -- Rex command-palette actions for the devstack skill.
 --
--- Defines 5 actions (category "Devstack"): devstack_up, devstack_down, devstack_rebuild, devstack_dash, devstack_status.
--- They call scripts/devstack.lua (op=up|down|rebuild|dash|ls) and pick the workspace for you.
+-- Defines 5 actions (category "Devstack"): devstack_up, devstack_down, devstack_restart, devstack_dash, devstack_status.
+-- They call scripts/devstack.lua (op=up|down|restart|dash|ls) and pick the workspace for you.
 --
 -- Loaded by Rex through ~/.config/rex/init.lua:  require("devstack")
 -- ~/.config/rex/devstack.lua is a symlink to this file (require only reads files beside init.lua).
@@ -66,18 +66,16 @@ local function choose_workspace(args)
   return pick
 end
 
--- up / down / rebuild / dash: run the CLI detached (an action has 30 s, up can take minutes) ---------------------
+-- up / down / restart / dash: run the CLI detached (an action has 30 s, up can take minutes) ---------------------
 
 local function run_op(ctx, op, args)
-  -- optional services= (rebuild only)
-  local extra = (op == "rebuild" and args.services and args.services ~= "") and (" services=" .. shq(args.services)) or ""
   local dir = choose_workspace(args)
   if not dir then return end
 
   rex.exec({ "mkdir", "-p", LOGDIR })
   local log = LOGDIR .. "/" .. op .. ".log"
   -- login shell: PATH has podman and rex. REX_BLOCK tells the script which session to use.
-  local cmd = PATH_FIX .. "rex --timeout 10m do " .. shq(SCRIPT) .. " op=" .. op .. " dir=" .. shq(dir) .. extra
+  local cmd = PATH_FIX .. "rex --timeout 10m do " .. shq(SCRIPT) .. " op=" .. op .. " dir=" .. shq(dir)
     .. " > " .. shq(log) .. " 2>&1"
   rex.log("info", "devstack " .. op .. ": " .. cmd)
   local h, err = rex.exec.start({ "/bin/zsh", "-lc", cmd }, { detach = true, env = { REX_BLOCK = ctx.block_id } })
@@ -114,7 +112,7 @@ local function status(ctx, args)
   for name, s in pairs(data.services or {}) do
     items[#items + 1] = { id = name, title = name,
       detail = s.container,
-      subtitle = data.dashboard and "in the dashboard" or s.pane and "log pane open" or "no tab open",
+      subtitle = data.dashboard and "in the dashboard" or "no dashboard open",
       icon = name:match("postgres") and "database" or "server" }
   end
   table.sort(items, function(a, b) return a.id < b.id end)
@@ -130,7 +128,7 @@ end
 local common = {
   category = "Devstack",
   keywords = "podman compose stack",
-  args = { dir = "string?", services = "string?" },
+  args = { dir = "string?" },
 }
 
 local function define(name, title, run)
@@ -141,6 +139,6 @@ end
 
 define("devstack_up", "Devstack: Start", function(ctx, args) return run_op(ctx, "up", args) end)
 define("devstack_down", "Devstack: Stop", function(ctx, args) return run_op(ctx, "down", args) end)
-define("devstack_rebuild", "Devstack: Rebuild", function(ctx, args) return run_op(ctx, "rebuild", args) end)
+define("devstack_restart", "Devstack: Restart", function(ctx, args) return run_op(ctx, "restart", args) end)
 define("devstack_dash", "Devstack: Open Dashboard", function(ctx, args) return run_op(ctx, "dash", args) end)
 define("devstack_status", "Devstack: Status", status)
