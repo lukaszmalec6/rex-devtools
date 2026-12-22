@@ -26,15 +26,15 @@ function M.tool_line(name, i, cwd)
   if S(cwd) ~= "" and f:sub(1, #cwd + 1) == cwd .. "/" then f = f:sub(#cwd + 2) elseif f:sub(1, #HOME) == HOME then f = "~" .. f:sub(#HOME + 1) end
   f = clean(f)
   if k == "poll" then return nil end
-  if k == "repl" then return "blue", "▸ " .. clean(i.description or S(i.code):match("[^\n]+") or "script") end
-  if k == "bash" then return "pink", "$ " .. clean((S(i.command):gsub("^%s*cd%s+[^&]-%s*&&%s*", "")):match("[^\n]+")) end
-  if k == "write" then return "green", "+ write " .. f .. " (" .. select(2, S(i.content):gsub("\n", "")) + 1 .. " lines)" end
-  if k == "edit" then return "green", "~ edit " .. f end
+  if k == "repl" then return "dim", "▸ " .. clean(i.description or S(i.code):match("[^\n]+") or "script") end
+  if k == "bash" then return "dim", "$ " .. clean((S(i.command):gsub("^%s*cd%s+[^&]-%s*&&%s*", "")):match("[^\n]+")) end
+  if k == "write" then return "dim", "+ write " .. f .. " (" .. select(2, S(i.content):gsub("\n", "")) + 1 .. " lines)" end
+  if k == "edit" then return "dim", "~ edit " .. f end
   if k == "read" then return "dim", "  read " .. f end
   if k == "grep" or k == "glob" then return "dim", "  " .. k .. " " .. clean(i.pattern) end
-  if k == "agent" or k == "task" then return "violet", "→ start agent: " .. clean(i.description) end
-  if k == "sendmessage" then return "violet", "→ message to agent: " .. clean(i.summary or i.message) end
-  return "blue", "• " .. S(name):gsub("^mcp__(.-)__", "%1 ") .. " " .. clean(i.url or i.query or i.description or i.uid or i.skill)
+  if k == "agent" or k == "task" then return "dim", "→ start agent: " .. clean(i.description) end
+  if k == "sendmessage" then return "dim", "→ message to agent: " .. clean(i.summary or i.message) end
+  return "dim", "• " .. S(name):gsub("^mcp__(.-)__", "%1 ") .. " " .. clean(i.url or i.query or i.description or i.uid or i.skill)
 end
 
 ---------------------------------------------------------------- one agent
@@ -133,7 +133,6 @@ end
 local QUIET = 600 -- seconds without a new message
 
 local function kfmt(n) return n >= 1e6 and ("%.1fM"):format(n / 1e6) or n >= 1e3 and ("%dK"):format(math.floor(n / 1e3 + 0.5)) or ("%d"):format(n) end
-local COLOR = { working = "orange", done = "green", failed = "red", quiet = "yellow" }
 local MARK = { done = "✔", failed = "✗", quiet = "?", waiting = "·" }
 local function card(a, now)
   local state = a.state == "working" and a.last and now - a.last > QUIET and "quiet" or a.state
@@ -141,7 +140,7 @@ local function card(a, now)
   if a.first then foot[2] = ui.dur((state == "working" and now or a.last or now) - a.first) end
   if state == "quiet" then foot[#foot + 1] = "quiet for " .. ui.dur(now - a.last) end
   for _, x in ipairs { a.turns .. " turns", kfmt(a.out) .. " out", "ctx " .. kfmt(a.ctx), a.tools .. " tools", a.errors > 0 and a.errors .. " err" or nil } do foot[#foot + 1] = x end
-  return { name = a.name, color = COLOR[state] or "dim", mark = MARK[state], log = a.log, foot = table.concat(foot, " · "),
+  return { name = a.name, failed = state == "failed", mark = MARK[state], log = a.log, foot = table.concat(foot, " · "),
     right = a.model .. (a.model ~= "" and a.effort ~= "" and " · " or "") .. a.effort }, state == "working"
 end
 function M.view(self)
@@ -159,7 +158,7 @@ function M.view(self)
   local status = { self.problem or run > 0 and "LIVE" or all > 0 and "FINISHED" or "WAITING", #sections == 1 and self.groups[1].title or #sections .. " groups", run .. " of " .. all .. " working" }
   if first then status[#status + 1] = ui.dur((run > 0 and now or last) - first) end
   status[#status + 1] = ("$%.2f"):format(cost); status[#status + 1] = kfmt(tokens) .. " output tokens"
-  return { status = status, sections = sections }
+  return { alert = self.problem ~= nil, status = status, sections = sections }
 end
 -- find(self) returns the groups to show. It runs every second.
 function M.block(b, find)

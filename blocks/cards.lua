@@ -3,16 +3,11 @@
 local M = {}
 local floor, max, min = math.floor, math.max, math.min
 local text, style = rex.text, rex.tui.style
--- The colors of Claude Code 2.1.356, for a light and a dark screen. Rex takes the one that fits. The program stores the values without their names,
--- so the choice of the light yellow, the light pink, and both grays is a guess.
-local PALETTE = {
-  orange = { light = "#d77757", dark = "#d77757" }, -- the brand color: work in progress
-  green = { light = "#197a3b", dark = "#4eba65" }, red = { light = "#ab003f", dark = "#ff6b80" }, yellow = { light = "#804c00", dark = "#ffc107" },
-  blue = { light = "#5769f7", dark = "#b1b9f9" }, violet = { light = "#8700ff", dark = "#af87ff" }, pink = { light = "#d90080", dark = "#fd5db1" },
-  dim = { light = "#5f5f5f", dark = "#a8a8a8" }, line = { light = "#afafaf", dark = "#505050" },
-}
-local C = setmetatable({ bold = style { bold = true }, plain = style {}, title = style { fg = PALETTE.orange, bold = true } },
-  { __index = function(t, k) t[k] = style { fg = PALETTE[k] or k }; return t[k] end })
+-- Orange is for borders and accents, white and gray are for text, and red is only for errors.
+-- Rex takes the value that fits a light or a dark screen. The orange and the dark red are from Claude Code.
+local PALETTE = { orange = "#d77757", red = { light = "#ab003f", dark = "#ff6b80" }, dim = { light = "#5f5f5f", dark = "#a8a8a8" } }
+local C = { bold = style { bold = true }, plain = style {}, title = style { fg = PALETTE.orange, bold = true }, alert = style { fg = PALETTE.red, bold = true } }
+for name, color in pairs(PALETTE) do C[name] = style { fg = color } end
 M.color = C
 
 function M.T(x) return type(x) == "table" and x or {} end
@@ -49,15 +44,17 @@ local function print_line(f, y, shown, color, full)
   f:print(x, y, C[color](shown:sub(i)))
 end
 
--- A card is { name, color, mark, right, foot, log = { { color, text, rows }, ... } }. Without a mark it shows a turning one.
+-- A card is { name, failed, mark, right, foot, log = { { color, text, rows }, ... } }. Without a mark it shows a turning one.
+-- The color of a log line is "bold", "plain", "dim", or "red".
 local SPIN = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
+local function name_style(c) return c.failed and C.red or C.orange end
 local function mark(c) return c.mark or SPIN[floor(rex.time.monotonic()) % 10 + 1] end
 local function draw_card(f, c, i, scroll)
-  local w, h, edge = f.width, f.height, C[c.color]
+  local w, h, edge = f.width, f.height, C.orange
   local head = cut(i .. " " .. mark(c) .. " " .. c.name, w - 6)
   local right = cut(c.right, max(0, w - text.width(head) - 9))
-  f:print(1, 1, edge("┌─ " .. head .. " "), C.line(("─"):rep(w)))
-  f:print_right(1, C.dim(right ~= "" and " " .. right .. " " or ""), C.line("─"), edge("┐"))
+  f:print(1, 1, edge("┌─ "), name_style(c)(head .. " "), edge(("─"):rep(w)))
+  f:print_right(1, C.dim(right ~= "" and " " .. right .. " " or ""), edge("─┐"))
   for y = 2, h - 1 do f:print(1, y, edge("│")); f:print(w, y, edge("│")) end
   f:print(1, h, edge("└" .. ("─"):rep(w - 2) .. "┘"))
   if w < 8 or h < 4 then return 0 end
@@ -113,7 +110,7 @@ local function draw_grid(f, sections)
   return i - drawn
 end
 
--- Declares a dashboard. b.view(self) returns { status = { ... }, sections = { { title, cards } } }.
+-- Declares a dashboard. b.view(self) returns { alert = true if something failed, status = { ... }, sections = { { title, cards } } }.
 -- b.keys are extra keys of the zoomed card: { l = { label = "full log", run = function(self, number) } }.
 function M.block(b)
   local keys, page = {}, 10
@@ -143,24 +140,24 @@ function M.block(b)
       local v, cards, bar, foot = b.view(self), {}, nil, nil
       for _, s in ipairs(v.sections) do for _, c in ipairs(s.cards) do cards[#cards + 1] = c end end
       self.count = #cards
-      bar, f = f:cut_top(1); bar:print(1, 1, C.title(" " .. v.status[1]), C.bold("  │  " .. table.concat(v.status, "  │  ", 2)))
+      bar, f = f:cut_top(1); bar:print(1, 1, C[v.alert and "alert" or "title"](" " .. v.status[1]), C.bold("  │  " .. table.concat(v.status, "  │  ", 2)))
       f, foot = f:cut_bottom(1)
       local z, hidden = self.state.zoom or 0, 0
       if z > 0 and cards[z] then
         if f.width >= 100 and #cards > 1 then
           local items, side = {}, nil
-          for i, c in ipairs(cards) do items[i] = C[c.color](cut(i .. " " .. mark(c) .. " " .. c.name, 22)) end
+          for i, c in ipairs(cards) do items[i] = name_style(c)(cut(i .. " " .. mark(c) .. " " .. c.name, 22)) end
           side, f = f:cut_left(26); side:list { items = items, selected = z }
         end
         self.scroll = draw_card(f, cards[z], z, self.scroll or 0)
       else hidden = draw_grid(f, v.sections) end
-      if self.note then foot:print(1, 1, C.yellow(" " .. self.note)); return end
+      if self.note then foot:print(1, 1, C.orange(" " .. self.note)); return end
       local hints = { { key = "1-9", label = "zoom" }, { key = "n/p", label = "next, previous" } }
       if z > 0 then
         hints = { { key = "n/p", label = "next, previous" }, { key = "0", label = "grid" }, { key = "j/k g/G", label = "scroll" }, unpack(more) }
       end
       hints[#hints + 1] = { key = "q", label = "close" }
-      if hidden > 0 then foot:print_right(1, C.yellow(hidden .. " more, make the pane larger ")) end
+      if hidden > 0 then foot:print_right(1, C.orange(hidden .. " more, make the pane larger ")) end
       foot:hints(hints)
     end,
   }

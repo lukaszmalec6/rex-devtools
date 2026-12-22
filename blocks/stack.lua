@@ -14,14 +14,14 @@ local function log_color(s)
   local l = s:lower()
   for _, w in ipairs { "error", "fatal", "panic", "traceback" } do if l:find("%f[%a]" .. w .. "%f[%A]") then return "red" end end
   if l:find("exception%f[%A]") or l:find('http/[%d.]+" 5%d%d') then return "red" end
-  return (l:find("%f[%a]warn%f[%A]") or l:find("%f[%a]warning%f[%A]")) and "yellow" or "plain"
+  return "plain"
 end
 -- Reads the new log lines of all services at the same time. A block cannot keep "podman logs -f" open, because a command ends with its callback.
 local function read_logs(self)
   local job = {}
   for _, s in ipairs(self.services) do
     if s.id and (s.id ~= s.read_id or s.up or s.was_up) then
-      if s.read_id and s.id ~= s.read_id then s.last = nil; add(s, "violet", "── new container ──") end
+      if s.read_id and s.id ~= s.read_id then s.last = nil; add(s, "dim", "── new container ──") end
       job[s] = rex.exec.start({ "podman", "logs", "-t", s.last and "--since=" .. s.last or "--tail=300", s.id }, { env = { PATH = self.path }, timeout = 20 })
       s.read_id, s.was_up = s.id, s.up
     end
@@ -56,7 +56,7 @@ local function read_containers(self)
     local l = T(c.Labels); local s = self.by_name[S(l["com.docker.compose.service"])]
     if s and S(l["com.docker.compose.oneoff"]) ~= "True" then
       found[s] = true
-      if s.id == S(c.Id) and s.started > 0 and N(c.StartedAt) > s.started then add(s, "violet", "── restarted ──") end
+      if s.id == S(c.Id) and s.started > 0 and N(c.StartedAt) > s.started then add(s, "dim", "── restarted ──") end
       s.state, s.code, s.restarts, s.id = state_of(c), N(c.ExitCode), N(c.Restarts), S(c.Id)
       s.image, s.started, s.finished = S(c.Image):match("([^/]+)$") or "", N(c.StartedAt), N(c.ExitedAt)
       local ports, seen = {}, {}
@@ -96,7 +96,6 @@ local function read_stats(self)
 end
 
 ---------------------------------------------------------------- screen
-local COLOR = { running = "green", starting = "orange", done = "green", failed = "red", unhealthy = "yellow" }
 local MARK = { running = "●", done = "✔", failed = "✗", unhealthy = "?" }
 local WORD = { waiting = "no container", done = "finished", created = "not started" }
 local function mem(n) return n >= 1e9 and ("%.1fGB"):format(n / 1e9) or ("%dMB"):format(floor(n / 1e6 + 0.5)) end
@@ -109,7 +108,7 @@ local function card(s, now)
   elseif s.finished > 0 and (s.state == "done" or s.state == "failed") then foot[#foot + 1] = ui.dur(now - s.finished) .. " ago" end
   if s.restarts > 0 then foot[#foot + 1] = floor(s.restarts) .. " restarts" end
   local mark = MARK[s.state] or "·"; if s.state == "starting" then mark = nil end
-  return { name = s.name, color = COLOR[s.state] or "dim", mark = mark, right = table.concat(right, " · "), foot = table.concat(foot, " · "), log = s.log }
+  return { name = s.name, failed = s.state == "failed" or s.state == "unhealthy", mark = mark, right = table.concat(right, " · "), foot = table.concat(foot, " · "), log = s.log }
 end
 local function view(self)
   local now, count, cpu, memory, first, cards = os.time(), {}, 0, 0, nil, {}
@@ -127,7 +126,7 @@ local function view(self)
   if c("done") > 0 then status[#status + 1] = c("done") .. " finished" end
   if c("failed") > 0 then status[#status + 1] = c("failed") .. " failed" end
   if first then status[#status + 1] = ui.dur(now - first); status[#status + 1] = ("cpu %.1f%%"):format(cpu); status[#status + 1] = mem(memory) end
-  return { status = status, sections = { { cards = cards } } }
+  return { alert = mode == "PROBLEM" or mode == "PODMAN OFF", status = status, sections = { { cards = cards } } }
 end
 
 ---------------------------------------------------------------- keys of a zoomed service. They return a message for the bottom line.
