@@ -20,9 +20,9 @@ It opens a pane on the right, follows the current session, and prints the ID of 
 Options, as JSON:
 
 - `session`: the ID of a Claude session, or the start of it. Without it, the block shows the newest session that has subagents.
-- `close_after`: the card of a subagent disappears this many seconds after it ended, and the pane closes this many seconds after the last one ended. Default: 60. `0` keeps all cards and the pane.
+- `close_after`: the card of a subagent disappears this many seconds after it ended, and the pane closes this many seconds after the last one ended. Default: 60. `0` shows all subagents of the session and keeps the pane open. Use `0` when the user wants to look at a finished session or at earlier subagents.
 
-No card disappears and the pane does not close while a card is zoomed, or if no subagent worked while the pane was open. If it closed, open it again before you start more subagents.
+A pane that you open again does not show the subagents that ended before. While a card is zoomed, no card disappears and the pane does not close. The pane also stays open if no subagent worked while it was open. If it closed, open it again before you start more subagents.
 
 To read the state yourself, run `rex capture -b BLOCK --trim`. The capture is empty until a Rex app shows the pane once.
 

@@ -100,7 +100,7 @@ function Agent:refresh(stop)
   local f = io.open(self.file, "rb"); if not f then return end
   f:seek("set", self.offset)
   while rex.time.monotonic() < stop do
-    local data = f:read(65536); if not data then break end
+    local data = f:read(65536); if not data then self.loaded = true; break end
     self.offset = self.offset + #data; data = self.rest .. data
     local last = data:find("\n[^\n]*$") or 0
     self.rest = data:sub(last + 1)
@@ -116,10 +116,13 @@ function M.find_session(id)
   local f = M.lines("ls -t " .. M.quote(M.PROJECTS) .. "/*/*/subagents/*.jsonl 2>/dev/null | head -n 1")[1]
   return f and f:gsub("/subagents/[^/]*$", ".jsonl") or nil
 end
-function M.native_group(file)
+-- Claude Code keeps the files of all subagents of a session. With minutes, the group skips the files without a change in that time.
+-- A skipped subagent appears when it writes again.
+function M.native_group(file, minutes)
+  local list = "find " .. M.quote((file:gsub("%.jsonl$", ""))) .. "/subagents -maxdepth 1 -name '*.jsonl'" .. (minutes and " -mmin -" .. minutes or "") .. " -exec ls -tr {} + 2>/dev/null"
   local g = { key = file, title = "native · session " .. file:match("([^/]*)%.jsonl$"):sub(1, 8), known = {}, agents = { M.new_agent { name = "orchestrator", file = file } } }
   function g:discover() -- adds the agents that started since the last call
-    for _, f in ipairs(M.lines("ls -tr " .. M.quote((file:gsub("%.jsonl$", ""))) .. "/subagents/*.jsonl 2>/dev/null")) do
+    for _, f in ipairs(M.lines(list)) do
       local m = not self.known[f] and M.json_file((f:gsub("%.jsonl$", ".meta.json")))
       if m then
         self.known[f] = true
@@ -156,13 +159,13 @@ function M.view(self)
     end
     sections[i] = { title = #self.groups > 1 and g.title or nil, cards = cards }
   end
-  local status = { self.problem or run > 0 and "LIVE" or all > 0 and "FINISHED" or "WAITING", #sections == 1 and self.groups[1].title or #sections .. " groups", run .. " of " .. all .. " working" .. (hidden > 0 and ", " .. hidden .. " done and hidden" or "") }
+  local status = { self.problem or run > 0 and "LIVE" or all > 0 and "FINISHED" or "WAITING", #sections == 1 and self.groups[1].title or #sections .. " groups", run .. " of " .. all .. " working" .. (hidden > 0 and ", " .. hidden .. " hidden" or "") }
   if first then status[#status + 1] = ui.dur((run > 0 and now or last) - first) end
   status[#status + 1] = ("$%.2f"):format(cost); status[#status + 1] = kfmt(tokens) .. " output tokens"
   return { alert = self.problem ~= nil, status = status, sections = sections }
 end
--- find(self) returns the groups to show. It runs every second.
-function M.block(b, find)
+-- find(self) returns the groups to show. It runs every second. after(self) is optional and runs before each draw, when the agents are up to date.
+function M.block(b, find, after)
   b.view = M.view
   function b.create(self)
     self.groups = {}
@@ -171,6 +174,7 @@ function M.block(b, find)
       for _, g in ipairs(groups) do g:discover() end
       local stop = rex.time.monotonic() + 0.5
       for _, g in ipairs(groups) do for _, a in ipairs(g.agents) do a:refresh(stop) end end
+      if after then after(self) end
       self.groups = groups; self:redraw()
     end)
   end
