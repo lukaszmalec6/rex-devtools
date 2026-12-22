@@ -75,7 +75,7 @@ Actions in `rex/actions.lua`, category "Devstack":
 
 Each takes optional `dir` (`devstack_rebuild` also `services`). Rebuild default = services with `build:` + services sharing their image. postgres and ui stay up. With `services=`, only those services are recreated. An image that another service builds (e.g. `api` uses the image of `migrate`) is built too, but the other service does not run again. One-shot services (`restart: "no"`) are awaited; exit ≠ 0 → error. Without `dir`: workspaces = folders under `ROOTS` (top of `actions.lua`, default `~/Code`) with `.devstack/compose.yaml`. Several → pick list.
 
-Setup on a new machine: run `install.sh` of the rex-devtools repo. It links this folder to `~/.agents/skills/devstack` and `~/.claude/skills/devstack`, and the actions to `~/.config/rex/devstack.lua`.
+Setup on a new machine: run `install.sh` of the rex-tools repo. It links this folder to `~/.agents/skills/devstack` and `~/.claude/skills/devstack`, and the actions to `~/.config/rex/devstack.lua`.
 
 CLI test: `rex do devstack_up dir=<workspace>`.
 
