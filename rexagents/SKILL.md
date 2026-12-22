@@ -15,14 +15,14 @@ In a Rex pane (`REX_BLOCK` is set), run this command:
 rex block new -b "$REX_BLOCK" --ratio 60 --label rexagents --focus=false rex-devtools.subagents.dashboard "{\"session\":\"$CLAUDE_CODE_SESSION_ID\"}"
 ```
 
-It opens a pane on the right, follows the current session, and prints the ID of the new block. New subagents appear on their own. Open it before you start the subagents, so that the user sees them from the beginning. First check with `rex block ls` that no `rexagents` pane is open in this tab.
+It opens a pane on the right, follows the current session, and prints the ID of the new block. New subagents appear on their own. The main session has no card and does not count in the totals. Open it before you start the subagents, so that the user sees them from the beginning. First check with `rex block ls` that no `rexagents` pane is open in this tab.
 
 Options, as JSON:
 
 - `session`: the ID of a Claude session, or the start of it. Without it, the block shows the newest session that has subagents.
-- `close_after`: the pane closes this many seconds after the last subagent ended. Default: 60. `0` keeps it open.
+- `close_after`: the card of a subagent disappears this many seconds after it ended, and the pane closes this many seconds after the last one ended. Default: 60. `0` keeps all cards and the pane.
 
-The pane does not close while a card is zoomed, or if no subagent worked while it was open. If it closed, open it again before you start more subagents.
+No card disappears and the pane does not close while a card is zoomed, or if no subagent worked while the pane was open. If it closed, open it again before you start more subagents.
 
 To read the state yourself, run `rex capture -b BLOCK --trim`. The capture is empty until a Rex app shows the pane once.
 

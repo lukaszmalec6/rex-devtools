@@ -144,18 +144,19 @@ local function card(a, now)
     right = a.model .. (a.model ~= "" and a.effort ~= "" and " · " or "") .. a.effort }, state == "working"
 end
 function M.view(self)
-  local now, sections, all, run, cost, tokens, first, last = os.time(), {}, 0, 0, 0, 0, nil, 0
+  local now, sections, all, run, hidden, cost, tokens, first, last = os.time(), {}, 0, 0, 0, 0, 0, nil, 0
   for i, g in ipairs(self.groups) do
     local cards = {}
-    for k, a in ipairs(g.agents) do
-      local busy; cards[k], busy = card(a, now)
+    for _, a in ipairs(g.agents) do -- a hidden agent has no card, but it counts in the totals
+      local c, busy = card(a, now)
+      if a.hidden then hidden = hidden + 1 else cards[#cards + 1] = c end
       all, run, cost, tokens = all + 1, run + (busy and 1 or 0), cost + a.cost, tokens + a.out
       if a.first then first = math.min(first or a.first, a.first) end
       last = math.max(last, a.last or 0)
     end
     sections[i] = { title = #self.groups > 1 and g.title or nil, cards = cards }
   end
-  local status = { self.problem or run > 0 and "LIVE" or all > 0 and "FINISHED" or "WAITING", #sections == 1 and self.groups[1].title or #sections .. " groups", run .. " of " .. all .. " working" }
+  local status = { self.problem or run > 0 and "LIVE" or all > 0 and "FINISHED" or "WAITING", #sections == 1 and self.groups[1].title or #sections .. " groups", run .. " of " .. all .. " working" .. (hidden > 0 and ", " .. hidden .. " done and hidden" or "") }
   if first then status[#status + 1] = ui.dur((run > 0 and now or last) - first) end
   status[#status + 1] = ("$%.2f"):format(cost); status[#status + 1] = kfmt(tokens) .. " output tokens"
   return { alert = self.problem ~= nil, status = status, sections = sections }
