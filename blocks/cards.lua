@@ -3,8 +3,16 @@
 local M = {}
 local floor, max, min = math.floor, math.max, math.min
 local text, style = rex.text, rex.tui.style
-local C = setmetatable({ dim = style { dim = true }, bold = style { bold = true }, plain = style {} },
-  { __index = function(t, k) t[k] = style { fg = k }; return t[k] end })
+-- The colors of Claude Code 2.1.356, for a light and a dark screen. Rex takes the one that fits. The program stores the values without their names,
+-- so the choice of the light yellow, the light pink, and both grays is a guess.
+local PALETTE = {
+  orange = { light = "#d77757", dark = "#d77757" }, -- the brand color: work in progress
+  green = { light = "#197a3b", dark = "#4eba65" }, red = { light = "#ab003f", dark = "#ff6b80" }, yellow = { light = "#804c00", dark = "#ffc107" },
+  blue = { light = "#5769f7", dark = "#b1b9f9" }, violet = { light = "#8700ff", dark = "#af87ff" }, pink = { light = "#d90080", dark = "#fd5db1" },
+  dim = { light = "#5f5f5f", dark = "#a8a8a8" }, line = { light = "#afafaf", dark = "#505050" },
+}
+local C = setmetatable({ bold = style { bold = true }, plain = style {}, title = style { fg = PALETTE.orange, bold = true } },
+  { __index = function(t, k) t[k] = style { fg = PALETTE[k] or k }; return t[k] end })
 M.color = C
 
 function M.T(x) return type(x) == "table" and x or {} end
@@ -35,7 +43,7 @@ local function print_line(f, y, shown, color, full)
     local a, b = shown:find(URL, i); if not a then break end
     local part = shown:sub(a, b):gsub("[.,;:!?)%]}]+$", ""); local target = part
     for u in full:gmatch(URL) do if u:sub(1, #part) == part then target = u:gsub("[.,;:!?)%]}]+$", ""); break end end
-    x = f:print(x, y, C[color](shown:sub(i, a - 1)), style { fg = color ~= "dim" and color ~= "bold" and color ~= "plain" and color or nil, underline = true, link = target }(part))
+    x = f:print(x, y, C[color](shown:sub(i, a - 1)), style { fg = color ~= "dim" and PALETTE[color] or nil, underline = true, link = target }(part))
     i = a + #part
   end
   f:print(x, y, C[color](shown:sub(i)))
@@ -48,8 +56,8 @@ local function draw_card(f, c, i, scroll)
   local w, h, edge = f.width, f.height, C[c.color]
   local head = cut(i .. " " .. mark(c) .. " " .. c.name, w - 6)
   local right = cut(c.right, max(0, w - text.width(head) - 9))
-  f:print(1, 1, edge("┌─ " .. head .. " "), C.dim(("─"):rep(w)))
-  f:print_right(1, C.dim(right ~= "" and " " .. right .. " ─" or "─"), edge("┐"))
+  f:print(1, 1, edge("┌─ " .. head .. " "), C.line(("─"):rep(w)))
+  f:print_right(1, C.dim(right ~= "" and " " .. right .. " " or ""), C.line("─"), edge("┐"))
   for y = 2, h - 1 do f:print(1, y, edge("│")); f:print(w, y, edge("│")) end
   f:print(1, h, edge("└" .. ("─"):rep(w - 2) .. "┘"))
   if w < 8 or h < 4 then return 0 end
@@ -135,7 +143,7 @@ function M.block(b)
       local v, cards, bar, foot = b.view(self), {}, nil, nil
       for _, s in ipairs(v.sections) do for _, c in ipairs(s.cards) do cards[#cards + 1] = c end end
       self.count = #cards
-      bar, f = f:cut_top(1); bar:print(1, 1, C.bold(" " .. table.concat(v.status, "  │  ")))
+      bar, f = f:cut_top(1); bar:print(1, 1, C.title(" " .. v.status[1]), C.bold("  │  " .. table.concat(v.status, "  │  ", 2)))
       f, foot = f:cut_bottom(1)
       local z, hidden = self.state.zoom or 0, 0
       if z > 0 and cards[z] then

@@ -26,15 +26,15 @@ function M.tool_line(name, i, cwd)
   if S(cwd) ~= "" and f:sub(1, #cwd + 1) == cwd .. "/" then f = f:sub(#cwd + 2) elseif f:sub(1, #HOME) == HOME then f = "~" .. f:sub(#HOME + 1) end
   f = clean(f)
   if k == "poll" then return nil end
-  if k == "repl" then return "cyan", "▸ " .. clean(i.description or S(i.code):match("[^\n]+") or "script") end
-  if k == "bash" then return "blue", "$ " .. clean((S(i.command):gsub("^%s*cd%s+[^&]-%s*&&%s*", "")):match("[^\n]+")) end
+  if k == "repl" then return "blue", "▸ " .. clean(i.description or S(i.code):match("[^\n]+") or "script") end
+  if k == "bash" then return "pink", "$ " .. clean((S(i.command):gsub("^%s*cd%s+[^&]-%s*&&%s*", "")):match("[^\n]+")) end
   if k == "write" then return "green", "+ write " .. f .. " (" .. select(2, S(i.content):gsub("\n", "")) + 1 .. " lines)" end
   if k == "edit" then return "green", "~ edit " .. f end
   if k == "read" then return "dim", "  read " .. f end
   if k == "grep" or k == "glob" then return "dim", "  " .. k .. " " .. clean(i.pattern) end
-  if k == "agent" or k == "task" then return "magenta", "→ start agent: " .. clean(i.description) end
-  if k == "sendmessage" then return "magenta", "→ message to agent: " .. clean(i.summary or i.message) end
-  return "cyan", "• " .. S(name):gsub("^mcp__(.-)__", "%1 ") .. " " .. clean(i.url or i.query or i.description or i.uid or i.skill)
+  if k == "agent" or k == "task" then return "violet", "→ start agent: " .. clean(i.description) end
+  if k == "sendmessage" then return "violet", "→ message to agent: " .. clean(i.summary or i.message) end
+  return "blue", "• " .. S(name):gsub("^mcp__(.-)__", "%1 ") .. " " .. clean(i.url or i.query or i.description or i.uid or i.skill)
 end
 
 ---------------------------------------------------------------- one agent
@@ -133,7 +133,7 @@ end
 local QUIET = 600 -- seconds without a new message
 
 local function kfmt(n) return n >= 1e6 and ("%.1fM"):format(n / 1e6) or n >= 1e3 and ("%dK"):format(math.floor(n / 1e3 + 0.5)) or ("%d"):format(n) end
-local COLOR = { working = "yellow", done = "green", failed = "red", quiet = "magenta" }
+local COLOR = { working = "orange", done = "green", failed = "red", quiet = "yellow" }
 local MARK = { done = "✔", failed = "✗", quiet = "?", waiting = "·" }
 local function card(a, now)
   local state = a.state == "working" and a.last and now - a.last > QUIET and "quiet" or a.state

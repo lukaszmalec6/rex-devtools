@@ -21,7 +21,7 @@ local function read_logs(self)
   local job = {}
   for _, s in ipairs(self.services) do
     if s.id and (s.id ~= s.read_id or s.up or s.was_up) then
-      if s.read_id and s.id ~= s.read_id then s.last = nil; add(s, "magenta", "── new container ──") end
+      if s.read_id and s.id ~= s.read_id then s.last = nil; add(s, "violet", "── new container ──") end
       job[s] = rex.exec.start({ "podman", "logs", "-t", s.last and "--since=" .. s.last or "--tail=300", s.id }, { env = { PATH = self.path }, timeout = 20 })
       s.read_id, s.was_up = s.id, s.up
     end
@@ -56,7 +56,7 @@ local function read_containers(self)
     local l = T(c.Labels); local s = self.by_name[S(l["com.docker.compose.service"])]
     if s and S(l["com.docker.compose.oneoff"]) ~= "True" then
       found[s] = true
-      if s.id == S(c.Id) and s.started > 0 and N(c.StartedAt) > s.started then add(s, "magenta", "── restarted ──") end
+      if s.id == S(c.Id) and s.started > 0 and N(c.StartedAt) > s.started then add(s, "violet", "── restarted ──") end
       s.state, s.code, s.restarts, s.id = state_of(c), N(c.ExitCode), N(c.Restarts), S(c.Id)
       s.image, s.started, s.finished = S(c.Image):match("([^/]+)$") or "", N(c.StartedAt), N(c.ExitedAt)
       local ports, seen = {}, {}
@@ -96,7 +96,7 @@ local function read_stats(self)
 end
 
 ---------------------------------------------------------------- screen
-local COLOR = { running = "green", starting = "yellow", done = "green", failed = "red", unhealthy = "magenta" }
+local COLOR = { running = "green", starting = "orange", done = "green", failed = "red", unhealthy = "yellow" }
 local MARK = { running = "●", done = "✔", failed = "✗", unhealthy = "?" }
 local WORD = { waiting = "no container", done = "finished", created = "not started" }
 local function mem(n) return n >= 1e9 and ("%.1fGB"):format(n / 1e9) or ("%dMB"):format(floor(n / 1e6 + 0.5)) end
