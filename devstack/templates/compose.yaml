@@ -1,0 +1,99 @@
+# Local dev stack for <project>. Lives in <workspace>/.devstack, not in any repo.
+#
+#   cd <workspace>/.devstack && podman compose up      (or: rex do .../devstack.lua op=up)
+#
+# Services (delete what the project does not have):
+#   postgres  database, published on :5432 for host psql
+#   migrate   one-shot migration, then exits
+#   api       backend on :<api-port>, starts after migrate succeeds
+#   ui        dev server on http://localhost:<ui-port>, repo mounted, reloads on save
+#
+# Rules:
+#   - `name:` is fixed. Volume names are <name>_<volume>. A new name = a new, empty volume.
+#   - Never run `podman compose down -v`.
+#   - Config comes from the repo .env (cp .env.example .env). Overrides below point to service names.
+#   - Publish ports on 127.0.0.1 only. Without it, other machines on the network can connect.
+#   - Match the postgres image major to the existing volume. PG18+ mounts at /var/lib/postgresql.
+#     PG17 and older mount at /var/lib/postgresql/data.
+
+name: <project>-dev
+
+x-api-env: &api-env
+  env_file: ../<api-repo>/.env
+  environment:
+    DATABASE_URL: postgresql+psycopg://postgres:postgres@postgres:5432/<db-name>
+    # Switch off features that need host-only services or secrets:
+    # <FEATURE_FLAG>: "false"
+
+services:
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: <db-name>
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d <db-name>"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build:
+      context: ../<api-repo>
+      # Use the repo Dockerfile, or ../.devstack/Containerfile.dev (see templates/Containerfile.dev.md).
+      dockerfile: ../.devstack/Containerfile.dev
+    image: localhost/<project>-api:dev
+    <<: *api-env
+    command: ["alembic", "upgrade", "head"]   # <- project migration command
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: localhost/<project>-api:dev
+    <<: *api-env
+    ports:
+      - "127.0.0.1:<api-port>:<api-port>"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  ui:
+    image: docker.io/library/node:24-bookworm
+    working_dir: /workspace
+    command: ["/dev-ui/entrypoint.sh"]
+    environment:
+      NX_DAEMON: "false"
+      NX_NO_CLOUD: "true"
+      # OPTIONAL, corporate CA only. Enable with the CA mount below. Host value: echo $NODE_EXTRA_CA_CERTS
+      # NODE_EXTRA_CA_CERTS: /certs/ca.pem
+    ports:
+      - "127.0.0.1:<ui-port>:<ui-port>"
+    volumes:
+      - ../<ui-repo>:/workspace
+      - ./ui:/dev-ui:ro
+      # OPTIONAL mounts. Enable one only if the project needs it and the host path exists.
+      # Corporate CA:
+      # - ${HOME}/.certs/<ca-file>.pem:/certs/ca.pem:ro
+      # npm tokens for a private registry, read-only. Never copy into an image.
+      # - ${HOME}/.npmrc:/root/.npmrc:ro
+      # Kendo UI license folder. Also enable the Kendo line in ui/entrypoint.sh.
+      # - ${HOME}/.telerik:/root/.telerik:ro
+      # Linux-only folders. Keep apart from the macOS host copies.
+      - ui-node-modules:/workspace/node_modules
+      - ui-angular-cache:/workspace/.angular
+      - ui-nx-cache:/workspace/.nx
+    # No depends_on on api: podman-compose creates `api` only after `migrate` ends,
+    # so a dependency on `api` fails with "is not a valid container".
+
+volumes:
+  postgres-data:
+  ui-node-modules:
+  ui-angular-cache:
+  ui-nx-cache:
