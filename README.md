@@ -1,6 +1,6 @@
 # rex-devtools
 
-Tools for local development in [Rex](https://www.superlogical.com/rex), a terminal multiplexer. They open and close your projects, and they show the containers of a project in a live dashboard.
+Tools for local development in [Rex](https://www.superlogical.com/rex), a terminal multiplexer. They open and close your projects, and they show the containers of a project in a live dashboard. A second dashboard shows the subagents of a Claude Code session.
 
 ```
  LIVE  │  demo-dev  │  3 of 3 up  │  5m12s  │  cpu 2.1%
@@ -15,6 +15,7 @@ Tools for local development in [Rex](https://www.superlogical.com/rex), a termin
 |---|---|
 | [`devstack`](devstack/SKILL.md) | A dashboard and start, stop, and rebuild actions for a Podman compose stack. It is also a skill for coding agents. |
 | [`devtools`](devtools/README.md) | **Project: Open…** and **Project: Close…** in the command palette. |
+| [`rexagents`](rexagents/SKILL.md) | A live dashboard of the native subagents of a Claude Code session. It is a skill: type `/rexagents` in Claude Code. |
 
 ## Requirements
 
@@ -31,7 +32,14 @@ cd rex-devtools
 ./install.sh
 ```
 
-The script makes links from your home folder into this folder, and adds two `require` lines to `~/.config/rex/init.lua`. If an older `devstack` folder is in the way, the script stops. `./install.sh --replace` moves the old folder to a backup folder first.
+The script makes links from your home folder into this folder, and adds two `require` lines to `~/.config/rex/init.lua`. If an older `devstack` or `rexagents` folder is in the way, the script stops. `./install.sh --replace` moves the old folder to a backup folder first.
+
+To install only `rexagents`, make one link instead. It needs only Rex or Lua 5.1 or later, not Podman.
+
+```sh
+mkdir -p ~/.claude/skills
+ln -s "$PWD/rexagents" ~/.claude/skills/rexagents
+```
 
 To update, run `git pull`, then `rex config reload`.
 

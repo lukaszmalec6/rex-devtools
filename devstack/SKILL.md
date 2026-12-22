@@ -40,7 +40,7 @@ rex do $SK/devstack.lua op=ls dir="$PWD"                   # state per service
 
 ## Read the dashboard
 
-`scripts/dash.lua` has the look and the keys of the `agent-dash` skill. It never changes a container.
+`scripts/dash.lua` has the look and the keys of the `rexagents` skill. It never changes a container.
 
 - One card per service: name, image, published port, live log, state.
 - `●` running, a turning mark starting, `✔` finished (one-shot), `?` unhealthy, `✗` failed or blocked by a port, `·` no container.

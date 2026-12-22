@@ -1,6 +1,6 @@
 ---@diagnostic disable: undefined-global
 -- dash.lua: watch the services of one podman compose project live in one terminal pane.
--- It has the look and the keys of the agent-dash skill. It never changes a container.
+-- It has the look and the keys of the rexagents skill. It never changes a container.
 -- devstack.lua opens it. Run with: rex do dash.lua project=NAME services=a,b,c
 --   dir=FOLDER           the workspace, to find the right Claude pane
 --   once=1 cols= rows=   print one frame and stop (for tests, or to read the state yourself)

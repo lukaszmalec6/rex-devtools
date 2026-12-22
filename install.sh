@@ -1,5 +1,5 @@
 #!/bin/sh
-# Links the devstack skill and the palette actions into your home folder.
+# Links the devstack and rexagents skills and the palette actions into your home folder.
 #   ./install.sh             stop if a different file or folder is in the way
 #   ./install.sh --replace   move it to ~/rex-devtools-backup-<time> first
 # You can run it again. The links point into this folder: run it again after you move the folder.
@@ -18,6 +18,7 @@ rex_config="$HOME/.config/rex"
 links() {
   echo "$repo/devstack|$HOME/.agents/skills/devstack"
   echo "$repo/devstack|$HOME/.claude/skills/devstack"
+  echo "$repo/rexagents|$HOME/.claude/skills/rexagents"
   echo "$repo/devstack/rex/actions.lua|$rex_config/devstack.lua"
   echo "$repo/devtools/rex/devtools.lua|$rex_config/devtools.lua"
 }
