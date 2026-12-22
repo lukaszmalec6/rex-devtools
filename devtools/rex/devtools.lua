@@ -363,6 +363,11 @@ end
 
 local function project_close(ctx, args)
   local open, containers = list_open(config(), ctx.session_id)
+  if args.list and not args.name then -- only print the open projects, like project_open
+    local out = {}
+    for i, p in ipairs(open) do out[i] = { label = p.label, path = p.path, session = p.session ~= nil, stack = p.running or false } end
+    return out
+  end
   local by_person = not args.name
   local id = args.name
   if by_person then

@@ -57,6 +57,7 @@ Copy `config.example.lua` to `~/.config/devtools/config.lua`. The actions read i
 ```sh
 rex do project_open list=true            # the projects
 rex do project_open name=<label>         # create the session (only the app can show it)
+rex do project_close list=true           # the open projects
 rex do project_close name=<label> list=true          # what a close does, and the items with their ids
 rex do project_close name=<label>                    # close, remove nothing
 rex do project_close name=<label> remove=<id>,<id>   # close and remove. Volumes also need volumes=true
